@@ -72,3 +72,17 @@ Approximate starting and stopping units at half capacity. Treat sd_04 as slack
 based on capacity. Draw initial taps independently, forcing zero with probability
 0.8 and sampling uniformly from all 33 positions otherwise. These choices remain
 provisional.
+
+### Placement and controls
+
+Run `julia --project=julia julia/scripts/placement.jl` from the repository root.
+Use seeds 1-24 with zero initial angles. Rank all 91 pairs by mean overload
+after continuous control on accepted cases. Exclude pairs with any failed
+solve. Compare with 100 uniform draws with replacement from the same scores.
+
+Fixed-PSTs keeps initial angles. Relax-then-Round optimizes continuous angles,
+rounds to the nearest tap and optimizes again. Both fix served P and Q and
+non-slack generator P. Generator voltage bands retain the original centers.
+The optional single-stage variant uses an equality-only power flow after
+rounding, switching generators at reactive limits to PQ. It allows slack P
+and voltage excursions. This variant assumes one generator per generator bus.
