@@ -86,3 +86,46 @@ non-slack generator P. Generator voltage bands retain the original centers.
 The optional single-stage variant uses an equality-only power flow after
 rounding, switching generators at reactive limits to PQ. It allows slack P
 and voltage excursions. This variant assumes one generator per generator bus.
+
+### 37-bus D1 pilot
+
+Run from the project root after downloading the data. These commands replace
+the local pilot logs and figure under `data/`.
+
+```sh
+julia --project=julia julia/scripts/pilot.jl
+uv run --no-project --with 'matplotlib>=3.8' --with pymupdf python scripts/plot_pilot.py
+```
+
+Use the pair xfr_02 and xfr_12 selected on separate placement seeds.
+The 500 accepted cases start at seed 20001. Of 616 attempts, 116 had
+no overloaded lines. Fixed-PSTs and relaxed optimization solved all 500.
+The second optimization after rounding solved 485 (97%). Report means on
+those 485 for all methods. The paper reports at least 99.9% baseline convergence.
+
+| Method | Pilot OLttl | Paper OLttl | Pilot LLmax | Paper LLmax | Pilot NOL | Paper NOL |
+|---|---:|---:|---:|---:|---:|---:|
+| Initial | 0.481 | 1.01 | 123.7% | 135.0% | 1.63 | 3.58 |
+| Fixed-PSTs | 0.458 | 0.96 | 124.0% | 136.6% | 1.59 | 3.54 |
+| Relax-then-Round | 0.166 | 0.67 | 110.3% | 129.2% | 0.85 | 3.04 |
+
+The pilot has milder congestion. Among the 500 initial states, 22 different
+lines overloaded, but acl_13 overloaded in 462. After two-stage rounding
+227 of 485 cases had less than 1e-6 pu total overload. The companion plot
+compares the shared sample with approximate curves digitized directly from
+Figure 2 of the local paper. The integrated paper curves recover Table II
+means within 0.004 pu.
+
+Sensitivity runs use seeds starting at 30001. Each stops at 100 accepted
+cases. Rejection changes the sample across penalties.
+
+| Penalty | Attempts | Shared | Initial OLttl | Fixed OLttl | Rounded OLttl |
+|---:|---:|---:|---:|---:|---:|
+| 10 | 107 | 98 | 0.501 | 0.484 | 0.148 |
+| 100 | 116 | 99 | 0.467 | 0.452 | 0.151 |
+| 1000 | 148 | 99 | 0.389 | 0.382 | 0.099 |
+
+Restricting all three runs to the same 74 seeds with converged numerical
+baselines gives initial overloads of 0.612, 0.545 and 0.406 pu respectively.
+Retain the default 100 pending investigation of dispatch and congestion
+accounting. These are exploratory results on generated scenarios.
