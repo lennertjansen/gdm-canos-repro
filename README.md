@@ -57,3 +57,18 @@ current calculation verifies the polar AC equations after each solve.
 - Compare the resulting utilization against Table IV. The paper's exact
   reference dispatch and division remain unresolved. These diagnostics use
   original ratings before any congestion scaling or perturbation.
+
+## 37-bus pilot assumptions
+
+Use Event 1 D1 provisionally. Scale AC line ratings by 0.079 times 0.8.
+Keep transformer ratings unchanged. Penalize the larger terminal overload once
+per line. Cap loading at 140-150% of the scaled rating. Count overloads above
+1e-6 pu. The default penalty of 100 per pu is an assumption. Compare 10, 100
+and 1000 on separate pilot seeds before freezing the generation settings.
+
+Sample a common generator period and independent load donor periods. Scale
+active demand bounds and block widths, retaining donor reactive limits.
+Approximate starting and stopping units at half capacity. Treat sd_04 as slack
+based on capacity. Draw initial taps independently, forcing zero with probability
+0.8 and sampling uniformly from all 33 positions otherwise. These choices remain
+provisional.
