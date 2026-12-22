@@ -55,20 +55,20 @@ function perturb(rng, grid)
 end
 
 """Each attempt has its own seed, independent of rejection and execution order."""
-function sample37(grid, seed, placement; penalty=100.0)
+function sample37(grid, seed, placement; penalty=100.0, accounting=:max)
     rng = Xoshiro(seed)
     (; points, caps, period) = perturb(rng, grid)
     shifts = Dict(id => (rand(rng) < 0.8 ? 0.0 : TAP*rand(rng,-16:16)) for id in placement)
     scaled = control_grid(grid, shifts; scale=0.079*0.8)
     result = try
-        market_dispatch(scaled, points; caps, penalty)
+        market_dispatch(scaled, points; caps, penalty, accounting)
     catch e
         e isa ErrorException && startswith(e.msg,"Dispatch failed:") || rethrow()
         return :solver_failure
     end
     maximum(abs,diagnose(scaled,result.voltage,result.power).mismatch) <= 1e-6 ||
         return :imbalance
-    initial = metrics(scaled,result)
+    initial = metrics(scaled,result; accounting)
     initial.count >= 1 || return :uncongested
     return (; grid=scaled, seed, shifts, points, caps, period, result, initial)
 end
