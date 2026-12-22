@@ -1,8 +1,28 @@
 # CANOS-PST reproduction
 
-Work in progress. The current implementation identifies candidate GOC3 networks
-and solves unperturbed, single-period AC dispatch problems in JuMP and Ipopt.
-The congestion dataset, baselines and learned solver are still pending.
+The 37-bus pilot covers scenario generation, PST placement and numerical
+baselines. The full dataset and learned solver are pending.
+
+## End-to-end regression
+
+Use this as the default sanity and regression check. Run from the repository
+root with Python 3.11+, Julia 1.12 and uv on PATH.
+
+```sh
+python3 tests/test_pipeline.py
+```
+
+The test runs the production commands in a temporary directory. It verifies
+and extracts the Event 1 archive, audits both primary grids, scores all 91
+placements, runs the 500-case pilot and three 100-case sensitivity runs,
+then renders the Figure 2 comparison. It reuses a cached archive when
+available and leaves existing pilot results untouched.
+
+The regression targets below describe the current D1 implementation. The
+test allows 0.01 pu drift in mean total overload and requires at least 95%
+shared baseline convergence per run. Review changes in the underlying
+scenarios and solver behavior before updating targets. Agreement with the
+paper is a separate evaluation.
 
 ## Run the reference checks
 
