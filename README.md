@@ -1,7 +1,7 @@
 # CANOS-PST reproduction
 
 Work in progress. The current implementation identifies candidate GOC3 networks
-and checks the supplied initial states.
+and solves unperturbed, single-period AC dispatch problems in JuMP and Ipopt.
 The congestion dataset, baselines and learned solver are still pending.
 
 ## Run the reference checks
@@ -14,6 +14,8 @@ python3 scripts/fetch_goc3.py
 julia --project=julia -e 'using Pkg; Pkg.instantiate()'
 julia --project=julia julia/scripts/audit.jl
 julia --project=julia julia/test/runtests.jl
+julia --project=julia julia/scripts/reference.jl 37 617
+julia --project=julia julia/scripts/reference.jl 37 --all
 ```
 
 The downloader verifies the SHA-256 of the Event 1 archive from
@@ -35,3 +37,23 @@ in per unit. Initial states can have substantial residuals.
 | 37 | C3E1N00037 | 114 | D1, D2, D3 | Match |
 | 617 | C3E1N00600 | 130 | D1, D2, D3 | Match |
 | 1576 | C3E1N01576, C3E2N01576 | 111 | E1 D1-D3, E2 D2 | 2227 lines and 1449 loads vs 2230 and 1450 |
+
+The reference script solves period 1 in each division by default. Use
+`--all` for independent solves across every period. A separate complex
+current calculation verifies the polar AC equations after each solve.
+
+### Working assumptions
+
+- Use the supplied per-unit data, initial shunt steps, branch statuses,
+  transformer ratios and phase shifts. Preserve individual devices sharing a bus.
+- Clamp each initial commitment to its period bounds. Skip ramping, reserves,
+  startup and shutdown trajectories. Optimize active and reactive injections
+  within the resulting device bounds.
+- Minimize piecewise generation cost less served load benefit. Treat blocks
+  as independently dispatchable quantities. Fixed commitment costs are constant.
+- Use the first bus as angle reference. Intersect generator bus voltage limits
+  with a 5% band around each initial voltage magnitude. Enforce nominal MVA
+  limits at both branch ends.
+- Compare the resulting utilization against Table IV. The paper's exact
+  reference dispatch and division remain unresolved. These diagnostics use
+  original ratings before any congestion scaling or perturbation.
