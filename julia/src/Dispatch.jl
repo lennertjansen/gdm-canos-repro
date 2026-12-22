@@ -43,12 +43,12 @@ function flow(y, shunt, vi, vj, delta)
     return p, q
 end
 
-function ac_constraints(model, grid, vm, va, p, q; caps=nothing, shifts=Dict())
+function ac_constraints(model, grid, vm, va, p, q; caps=nothing, shifts=Dict(), thermal=true)
     n = length(grid.lines)
     if !isnothing(caps)
         length(caps) == n && all(>=(1), caps) || throw(ArgumentError("Invalid caps"))
     end
-    overload = @variable(model, [1:n], lower_bound=0)
+    overload = @variable(model, [1:(thermal ? n : 0)], lower_bound=0)
     buses = eachindex(grid.buses)
     pinj = [AffExpr(0.0) for _ in buses]
     qinj = [AffExpr(0.0) for _ in buses]
@@ -67,6 +67,7 @@ function ac_constraints(model, grid, vm, va, p, q; caps=nothing, shifts=Dict())
         reverse = flow(b.series, b.shunt_to, vj, vi, -delta)
         push!(outgoing[i], forward)
         push!(outgoing[j], reverse)
+        thermal || continue
         limit = b.rating
         if k <= n
             if !isnothing(caps)
@@ -83,7 +84,7 @@ function ac_constraints(model, grid, vm, va, p, q; caps=nothing, shifts=Dict())
         @constraint(model, pinj[i] == gs*vm[i]^2 + sum(first, outgoing[i]; init=0.0))
         @constraint(model, qinj[i] == -bs*vm[i]^2 + sum(last, outgoing[i]; init=0.0))
     end
-    return sum(overload)
+    return sum(overload; init=0.0)
 end
 
 """Single-period dispatch hypothesis using nominal ratings and initial controls."""

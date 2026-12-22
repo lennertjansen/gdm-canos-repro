@@ -73,3 +73,19 @@ using .Scenarios, Random
     @test all(x.pmin <= x.pmax for x in a.points)
     @test all(issorted(first.(x.blocks); rev=true) for (x,d) in zip(a.points,g.devices) if !d.producer)
 end
+
+include("../src/Baselines.jl")
+using .Baselines
+@testset "Post-market controls" begin
+    grid = grid37()
+    pair = ["xfr_02","xfr_12"]
+    c = first(x for x in (sample37(grid,i,pair) for i in 1:24) if !(x isa Symbol))
+    m = compare(c)
+    @show m.initial.total m.fixed.total m.relaxed.total m.rounded.total m.pf.total
+    @test m.fixed.total <= m.initial.total + 1e-6
+    @test m.relaxed.total <= m.fixed.total + 1e-6
+    @test m.relaxed.total <= m.rounded.total + 1e-6
+    @test m.rounded.vmax <= 1e-7
+    @test isfinite(m.pf.total)
+    @test rounded(Dict("x"=>0.025))["x"] == TAP
+end
