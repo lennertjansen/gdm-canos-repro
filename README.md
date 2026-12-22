@@ -1,5 +1,7 @@
 # CANOS-PST reproduction
 
+https://arxiv.org/pdf/2612.08029
+
 The 37-bus pilot covers scenario generation, PST placement and numerical
 baselines. The full dataset and learned solver are pending.
 
