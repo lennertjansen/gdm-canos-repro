@@ -1,7 +1,7 @@
 using Test
 include("../src/GOC3.jl")
-
-using .GOC3
+include("../src/Dispatch.jl")
+using .GOC3, .Dispatch
 
 @testset "Branch power" begin
     y = inv(0.01 + 0.1im)
@@ -10,6 +10,10 @@ using .GOC3
     b = Branch("test", 1, 2, y, yf, yt, tap, 2.0, true)
     vf, vt = 1.02cis(0.2), 0.98cis(-0.05)
     sf, st = terminal_power(b, vf, vt)
+    pf, qf = Dispatch.flow(y, yf, abs(vf/tap), abs(vt), angle(vf/tap/vt))
+    pt, qt = Dispatch.flow(y, yt, abs(vt), abs(vf/tap), angle(vt*tap/vf))
+    @test sf ≈ complex(pf, qf)
+    @test st ≈ complex(pt, qt)
     @test real(sf + st) ≈ abs2(vf/tap - vt) * real(y)
     open_branch = Branch("open", 1, 2, y, yf, yt, tap, 2.0, false)
     @test terminal_power(open_branch, vf, vt) == (0, 0)
@@ -28,4 +32,17 @@ const ROOT = joinpath(@__DIR__, "../../data/goc3/E1")
     @test small.periods == large.periods == (18, 48, 42)[d]
     @test initial_state(small).lines ≈ 0.027883 atol=1e-6
     @test all(dev.uid == dev.profile["uid"] for dev in large.devices)
+    @test_throws ArgumentError reference_dispatch(small, 0)
+
+    result = reference_dispatch(small, 1)
+    state = diagnose(small, result.voltage, result.power)
+    @test maximum(abs, state.mismatch) < 1e-7
+    @test 0 < max(state.lines, state.transformers) < 1
+    @test result.objective < 0
+    @test all(b.vmin <= abs(v) <= b.vmax for (b,v) in zip(small.buses, result.voltage))
+    @test all(zip(small.devices, result.power)) do (dev, s)
+        bounds = Dispatch.operating_point(dev, 1)
+        bounds.pmin - 1e-7 <= real(s) <= bounds.pmax + 1e-7 &&
+        bounds.qmin - 1e-7 <= imag(s) <= bounds.qmax + 1e-7
+    end
 end
