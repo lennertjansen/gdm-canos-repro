@@ -61,3 +61,15 @@ end
     @test m.vmax < 1e-7
     @test maximum(abs, diagnose(grid,result.voltage,result.power).mismatch) < 1e-7
 end
+
+include("../src/Scenarios.jl")
+using .Scenarios, Random
+@testset "Perturbation" begin
+    g = grid37()
+    a = perturb(Xoshiro(1),g)
+    @test a == perturb(Xoshiro(1),g)
+    @test a != perturb(Xoshiro(2),g)
+    @test all(1.4 .<= a.caps .<= 1.5)
+    @test all(x.pmin <= x.pmax for x in a.points)
+    @test all(issorted(first.(x.blocks); rev=true) for (x,d) in zip(a.points,g.devices) if !d.producer)
+end
