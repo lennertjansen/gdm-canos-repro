@@ -4,7 +4,7 @@ using JuMP
 import Ipopt
 using ..GOC3
 
-export reference_dispatch
+export reference_dispatch, market_dispatch, metrics, control_grid
 
 # One period, fixed commitment, no intertemporal or reserve constraints.
 function operating_point(d, t)
@@ -43,7 +43,12 @@ function flow(y, shunt, vi, vj, delta)
     return p, q
 end
 
-function ac_constraints(model, grid, vm, va, p, q)
+function ac_constraints(model, grid, vm, va, p, q; caps=nothing, shifts=Dict())
+    n = length(grid.lines)
+    if !isnothing(caps)
+        length(caps) == n && all(>=(1), caps) || throw(ArgumentError("Invalid caps"))
+    end
+    overload = @variable(model, [1:n], lower_bound=0)
     buses = eachindex(grid.buses)
     pinj = [AffExpr(0.0) for _ in buses]
     qinj = [AffExpr(0.0) for _ in buses]
@@ -53,17 +58,24 @@ function ac_constraints(model, grid, vm, va, p, q)
         add_to_expression!(qinj[d.bus], sign, q[i])
     end
     outgoing = [Tuple{NonlinearExpr,NonlinearExpr}[] for _ in buses]
-    for b in Iterators.flatten((grid.lines, grid.transformers))
+    for (k, b) in enumerate(Iterators.flatten((grid.lines, grid.transformers)))
         b.online || continue
         i, j = b.from, b.to
         vi, vj = vm[i]/abs(b.tap), vm[j]
-        delta = va[i] - va[j] - angle(b.tap)
+        delta = va[i] - va[j] - get(shifts, b.uid, angle(b.tap))
         forward = flow(b.series, b.shunt_from, vi, vj, delta)
         reverse = flow(b.series, b.shunt_to, vj, vi, -delta)
         push!(outgoing[i], forward)
         push!(outgoing[j], reverse)
+        limit = b.rating
+        if k <= n
+            if !isnothing(caps)
+                set_upper_bound(overload[k], (caps[k] - 1) * b.rating)
+            end
+            limit += overload[k]
+        end
         for (pf, qf) in (forward, reverse)
-            @constraint(model, pf^2 + qf^2 <= b.rating^2)
+            @constraint(model, pf^2 + qf^2 <= limit^2)
         end
     end
     for i in buses
@@ -71,33 +83,77 @@ function ac_constraints(model, grid, vm, va, p, q)
         @constraint(model, pinj[i] == gs*vm[i]^2 + sum(first, outgoing[i]; init=0.0))
         @constraint(model, qinj[i] == -bs*vm[i]^2 + sum(last, outgoing[i]; init=0.0))
     end
+    return sum(overload)
 end
 
 """Single-period dispatch hypothesis using nominal ratings and initial controls."""
 function reference_dispatch(grid, period)
     1 <= period <= grid.periods || throw(ArgumentError("Invalid period $period"))
+    points = [operating_point(d, period) for d in grid.devices]
+    return market_dispatch(grid, points; caps=ones(length(grid.lines)))
+end
+
+"""Apply an absolute phase angle in radians per selected transformer."""
+function control_grid(grid, shifts; scale=1.0)
+    scale > 0 || throw(ArgumentError("Invalid rating scale"))
+    all(k -> any(b -> b.uid == k, grid.transformers), keys(shifts)) ||
+        throw(ArgumentError("Unknown transformer"))
+    function update(b, tap, rating)
+        Branch(b.uid, b.from, b.to, b.series, b.shunt_from, b.shunt_to, tap, rating, b.online)
+    end
+    lines = [update(b, b.tap, scale*b.rating) for b in grid.lines]
+    transformers = map(grid.transformers) do b
+        phi = get(shifts, b.uid, angle(b.tap))
+        haskey(shifts, b.uid) && abs(phi) > 0.3 && throw(ArgumentError("Invalid phase"))
+        update(b, abs(b.tap)*cis(phi), b.rating)
+    end
+    return (; grid..., lines, transformers)
+end
+
+function metrics(grid, result; tol=1e-6)
+    v = result.voltage
+    excess = map(grid.lines) do b
+        flows = terminal_power(b, v[b.from], v[b.to])
+        max(0.0, maximum(abs, flows) - b.rating)
+    end
+    loading = maximum(x/b.rating for (x,b) in zip(excess, grid.lines))
+    violations = [max(0, b.vmin-abs(u), abs(u)-b.vmax) for (b,u) in zip(grid.buses,v)]
+    return (; total=sum(excess), peak=100*(1+loading), count=count(>(tol), excess),
+            vmax=maximum(violations), vmean=sum(violations)/length(v), excess)
+end
+
+function variables(grid, points; reference=1)
     model = Model(Ipopt.Optimizer)
     set_silent(model)
     set_attribute(model, "tol", 1e-8)
     set_attribute(model, "bound_relax_factor", 0.0)
-    points = [operating_point(d, period) for d in grid.devices]
     @variable(model, points[i].pmin <= p[i in eachindex(points)] <= points[i].pmax)
     @variable(model, points[i].qmin <= q[i in eachindex(points)] <= points[i].qmax)
     @variable(model, vm[eachindex(grid.buses)])
     @variable(model, va[eachindex(grid.buses)])
     # Angle reference only. All committed generators can participate in dispatch.
-    fix(va[1], 0.0)
+    fix(va[reference], 0.0)
     gen_buses = Set(d.bus for d in grid.devices if d.producer)
     for (i, b) in enumerate(grid.buses)
         v0 = abs(b.voltage)
         set_lower_bound(vm[i], i in gen_buses ? max(b.vmin, 0.95*v0) : b.vmin)
         set_upper_bound(vm[i], i in gen_buses ? min(b.vmax, 1.05*v0) : b.vmax)
         set_start_value(vm[i], v0)
-        set_start_value(va[i], angle(b.voltage / grid.buses[1].voltage))
+        set_start_value(va[i], angle(b.voltage / grid.buses[reference].voltage))
     end
+    return (; model, vm, va, p, q)
+end
+
+function market_dispatch(grid, points; caps, penalty=100.0)
+    penalty > 0 || throw(ArgumentError("Expected positive thermal penalty"))
+    (; model, vm, va, p, q) = variables(grid, points)
     cost = market_cost(model, grid.devices, points, p)
-    @objective(model, Min, cost)
-    ac_constraints(model, grid, vm, va, p, q)
+    overload = ac_constraints(model, grid, vm, va, p, q; caps)
+    @objective(model, Min, cost + penalty*overload)
+    return solve!(model, vm, va, p, q)
+end
+
+function solve!(model, vm, va, p, q)
     optimize!(model)
     is_solved_and_feasible(model) || error("Dispatch failed: $(termination_status(model))")
     return (; voltage=value.(vm) .* cis.(value.(va)), power=complex.(value.(p), value.(q)),

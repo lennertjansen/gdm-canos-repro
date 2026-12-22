@@ -46,3 +46,18 @@ const ROOT = joinpath(@__DIR__, "../../data/goc3/E1")
         bounds.qmin - 1e-7 <= imag(s) <= bounds.qmax + 1e-7
     end
 end
+
+@testset "Congested dispatch" begin
+    g = read_scenario(joinpath(ROOT, "D1/C3E1N00037D1/scenario_114.json"))
+    grid = control_grid(g, Dict("xfr_00" => 0.01875); scale=0.079*0.8)
+    @test angle(first(grid.transformers).tap) ≈ 0.01875
+    @test_throws ArgumentError control_grid(g, Dict("unknown" => 0))
+    pts = [Dispatch.operating_point(d, 1) for d in g.devices]
+    result = market_dispatch(grid, pts; caps=fill(1.45,43))
+    m = metrics(grid, result)
+    @show m.total m.peak m.count
+    @test m.total > 0 && m.count > 0
+    @test 100 < m.peak <= 145.0001
+    @test m.vmax < 1e-7
+    @test maximum(abs, diagnose(grid,result.voltage,result.power).mismatch) < 1e-7
+end
