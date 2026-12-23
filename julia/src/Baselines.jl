@@ -5,7 +5,7 @@ using ..Scenarios, ..GOC3, ..Dispatch
 
 export optimize_controls, compare, rounded, placement_search
 
-function optimize_controls(case; free=String[], fixed=case.shifts, start=case.result)
+function optimize_controls(case; free=String[], fixed=case.shifts, start=case.result, accounting=:max)
     grid = control_grid(case.grid, fixed)
     slack = only(d.bus for d in grid.devices if d.uid == SLACK)
     (; model, vm, va, p, q) = Dispatch.variables(grid, case.points; reference=slack)
@@ -22,7 +22,7 @@ function optimize_controls(case; free=String[], fixed=case.shifts, start=case.re
     end
     phi = Dict(id => @variable(model, lower_bound=-0.3, upper_bound=0.3,
                                start=get(fixed,id,0.0)) for id in free)
-    overload = Dispatch.ac_constraints(model, grid, vm, va, p, q; shifts=phi)
+    overload = Dispatch.ac_constraints(model, grid, vm, va, p, q; shifts=phi, accounting)
     @objective(model, Min, overload)
     result = try
         Dispatch.solve!(model,vm,va,p,q)
@@ -33,7 +33,7 @@ function optimize_controls(case; free=String[], fixed=case.shifts, start=case.re
     shifts = merge(fixed, Dict(id => value(x) for (id,x) in phi))
     solved = control_grid(grid,shifts)
     maximum(abs,diagnose(solved,result.voltage,result.power).mismatch) <= 1e-6 || return nothing
-    return (; result, shifts, stats=metrics(solved,result))
+    return (; result, shifts, stats=metrics(solved,result; accounting))
 end
 
 rounded(shifts) = Dict(id => TAP*round(Int, phi/TAP) for (id,phi) in shifts)
@@ -59,7 +59,7 @@ end
 
 # Single-stage variant for the 37-bus case (one generator per generator bus).
 # Solve only AC equalities at rounded taps. Saturated PV buses stay PQ.
-function rounded_pf(case, relaxed, fixed)
+function rounded_pf(case, relaxed, fixed; accounting=:max)
     grid = control_grid(case.grid, fixed)
     slack = only(d.bus for d in grid.devices if d.uid == SLACK)
     (; model, vm, va, p, q) = Dispatch.variables(grid,case.points; reference=slack)
@@ -104,18 +104,18 @@ function rounded_pf(case, relaxed, fixed)
         end
         switched && continue
         maximum(abs,diagnose(grid,voltage,power).mismatch) <= 1e-6 || return nothing
-        return metrics(grid,(;voltage,power))
+        return metrics(grid,(;voltage,power); accounting)
     end
 end
 
-function compare(case; single=true)
-    fixed = optimize_controls(case)
-    relaxed = optimize_controls(case; free=sort(collect(keys(case.shifts))))
+function compare(case; single=true, accounting=:max)
+    fixed = optimize_controls(case; accounting)
+    relaxed = optimize_controls(case; free=sort(collect(keys(case.shifts))), accounting)
     second = pf = nothing
     if !isnothing(relaxed)
         taps = rounded(relaxed.shifts)
-        second = optimize_controls(case; fixed=taps, start=relaxed.result)
-        single && (pf = rounded_pf(case,relaxed,taps))
+        second = optimize_controls(case; fixed=taps, start=relaxed.result, accounting)
+        single && (pf = rounded_pf(case,relaxed,taps; accounting))
     end
     stats(x) = isnothing(x) ? nothing : x.stats
     return (; initial=case.initial, fixed=stats(fixed), relaxed=stats(relaxed),

@@ -55,11 +55,20 @@ end
     pts = [Dispatch.operating_point(d, 1) for d in g.devices]
     result = market_dispatch(grid, pts; caps=fill(1.45,43))
     m = metrics(grid, result)
+    m_sum = metrics(grid, result; accounting=:sum)
     @show m.total m.peak m.count
     @test m.total > 0 && m.count > 0
     @test 100 < m.peak <= 145.0001
     @test m.vmax < 1e-7
+    @test m.total <= m_sum.total <= 2 * m.total + 1e-9
+    @test m.peak ≈ m_sum.peak
+    @test m.count == m_sum.count
+    @test m.count <= m_sum.terminals <= 2 * m.count
     @test maximum(abs, diagnose(grid,result.voltage,result.power).mismatch) < 1e-7
+    result_sum = market_dispatch(grid, pts; caps=fill(1.45,43), accounting=:sum)
+    @test maximum(abs, diagnose(grid,result_sum.voltage,result_sum.power).mismatch) < 1e-7
+    @test_throws ArgumentError metrics(grid, result; accounting=:invalid)
+    @test_throws ArgumentError market_dispatch(grid, pts; caps=fill(1.45,43), accounting=:invalid)
 end
 
 include("../src/Scenarios.jl")

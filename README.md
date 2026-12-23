@@ -151,3 +151,21 @@ Restricting all three runs to the same 74 seeds with converged numerical
 baselines gives initial overloads of 0.612, 0.545 and 0.406 pu respectively.
 Retain the default 100 pending investigation of dispatch and congestion
 accounting. These are exploratory results on generated scenarios.
+
+### Experiment A: branch-end overload accounting
+
+Run `julia --project=julia julia/scripts/experiment_a.jl` from the repository
+root to compare max-of-ends (`:max`, frozen default) against sum-of-ends
+(`:sum`) both as a metric-only re-evaluation and inside the dispatch and
+baseline optimization objectives on the 500-case 37-bus D1 pilot (seeds 20001+).
+
+| Mode | Shared | Initial OLttl | Fixed OLttl | Rounded OLttl | Initial LLmax | Initial NOL (lines / terminals) |
+|---|---:|---:|---:|---:|---:|---:|
+| Obj `:max`, Eval `:max` (frozen) | 485 | 0.481 | 0.458 | 0.166 | 123.7% | 1.63 / 3.16 |
+| Obj `:max`, Eval `:sum` (re-eval) | 485 | 0.915 | 0.869 | 0.303 | 123.7% | 1.63 / 3.16 |
+| Obj `:sum`, Eval `:sum` (directional) | 482 | 0.824 | 0.783 | 0.275 | 121.7% | 1.62 / 3.02 |
+| Paper Table II | ≥99.9% | 1.01 | 0.96 | 0.67 | 135.0% | 3.58 |
+
+Branch-end accounting alone does not explain the gap: peak loading remains
+121.7–123.7% vs 135.0%, residual rounded overload remains 0.275–0.303 vs 0.67,
+and directional penalties further suppress physical congestion.

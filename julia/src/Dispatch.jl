@@ -43,12 +43,19 @@ function flow(y, shunt, vi, vj, delta)
     return p, q
 end
 
-function ac_constraints(model, grid, vm, va, p, q; caps=nothing, shifts=Dict(), thermal=true)
+function ac_constraints(model, grid, vm, va, p, q; caps=nothing, shifts=Dict(), thermal=true, accounting=:max)
+    accounting in (:max, :sum) || throw(ArgumentError("Invalid accounting: $accounting"))
     n = length(grid.lines)
     if !isnothing(caps)
         length(caps) == n && all(>=(1), caps) || throw(ArgumentError("Invalid caps"))
     end
-    overload = @variable(model, [1:(thermal ? n : 0)], lower_bound=0)
+    overload = if !thermal
+        @variable(model, [1:0], lower_bound=0)
+    elseif accounting == :max
+        @variable(model, [1:n], lower_bound=0)
+    else
+        @variable(model, [1:n, 1:2], lower_bound=0)
+    end
     buses = eachindex(grid.buses)
     pinj = [AffExpr(0.0) for _ in buses]
     qinj = [AffExpr(0.0) for _ in buses]
@@ -68,15 +75,24 @@ function ac_constraints(model, grid, vm, va, p, q; caps=nothing, shifts=Dict(), 
         push!(outgoing[i], forward)
         push!(outgoing[j], reverse)
         thermal || continue
-        limit = b.rating
-        if k <= n
-            if !isnothing(caps)
-                set_upper_bound(overload[k], (caps[k] - 1) * b.rating)
+        if k <= n && accounting == :sum
+            for (end_idx, (pf, qf)) in enumerate((forward, reverse))
+                if !isnothing(caps)
+                    set_upper_bound(overload[k, end_idx], (caps[k] - 1) * b.rating)
+                end
+                @constraint(model, pf^2 + qf^2 <= (b.rating + overload[k, end_idx])^2)
             end
-            limit += overload[k]
-        end
-        for (pf, qf) in (forward, reverse)
-            @constraint(model, pf^2 + qf^2 <= limit^2)
+        else
+            limit = b.rating
+            if k <= n
+                if !isnothing(caps)
+                    set_upper_bound(overload[k], (caps[k] - 1) * b.rating)
+                end
+                limit += overload[k]
+            end
+            for (pf, qf) in (forward, reverse)
+                @constraint(model, pf^2 + qf^2 <= limit^2)
+            end
         end
     end
     for i in buses
@@ -111,16 +127,19 @@ function control_grid(grid, shifts; scale=1.0)
     return (; grid..., lines, transformers)
 end
 
-function metrics(grid, result; tol=1e-6)
+function metrics(grid, result; tol=1e-6, accounting=:max)
+    accounting in (:max, :sum) || throw(ArgumentError("Invalid accounting: $accounting"))
     v = result.voltage
-    excess = map(grid.lines) do b
-        flows = terminal_power(b, v[b.from], v[b.to])
-        max(0.0, maximum(abs, flows) - b.rating)
+    ends = map(grid.lines) do b
+        sf, st = terminal_power(b, v[b.from], v[b.to])
+        (max(0.0, abs(sf) - b.rating), max(0.0, abs(st) - b.rating))
     end
-    loading = maximum(x/b.rating for (x,b) in zip(excess, grid.lines))
+    excess = [accounting == :max ? max(ef, et) : ef + et for (ef, et) in ends]
+    loading = maximum(max(ef, et) / b.rating for ((ef, et), b) in zip(ends, grid.lines))
+    terminals = sum((ef > tol) + (et > tol) for (ef, et) in ends)
     violations = [max(0, b.vmin-abs(u), abs(u)-b.vmax) for (b,u) in zip(grid.buses,v)]
     return (; total=sum(excess), peak=100*(1+loading), count=count(>(tol), excess),
-            vmax=maximum(violations), vmean=sum(violations)/length(v), excess)
+            terminals, vmax=maximum(violations), vmean=sum(violations)/length(v), excess)
 end
 
 function variables(grid, points; reference=1)
@@ -145,11 +164,11 @@ function variables(grid, points; reference=1)
     return (; model, vm, va, p, q)
 end
 
-function market_dispatch(grid, points; caps, penalty=100.0)
+function market_dispatch(grid, points; caps, penalty=100.0, accounting=:max)
     penalty > 0 || throw(ArgumentError("Expected positive thermal penalty"))
     (; model, vm, va, p, q) = variables(grid, points)
     cost = market_cost(model, grid.devices, points, p)
-    overload = ac_constraints(model, grid, vm, va, p, q; caps)
+    overload = ac_constraints(model, grid, vm, va, p, q; caps, accounting)
     @objective(model, Min, cost + penalty*overload)
     return solve!(model, vm, va, p, q)
 end
