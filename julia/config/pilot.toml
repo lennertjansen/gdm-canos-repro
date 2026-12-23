@@ -1,0 +1,4 @@
+first_seed = 20001
+attempts = 616
+penalty = 100
+accounting = "max"

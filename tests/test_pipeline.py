@@ -38,11 +38,44 @@ class PilotRegression(unittest.TestCase):
             run(*julia, "julia/scripts/pilot.jl")
             run(*julia, "julia/scripts/experiment_a.jl")
             run(*julia, "julia/scripts/experiment_b.jl")
+            run(*julia, "julia/scripts/replay.jl", "julia/config/pilot.toml", "data/replay")
+            self.check_replay(data)
+            run(*julia, "julia/test/replay.jl")
             run("uv", "run", "--no-project", "--with", "matplotlib>=3.8",
                 "--with", "pymupdf", "python", "scripts/plot_pilot.py")
             self.check_outputs(data)
             self.check_experiment_a(data)
             self.check_experiment_b(data)
+
+    def check_replay(self, data):
+        replay = data / "replay"
+        summary = json.loads((replay / "summary.json").read_text())
+        a = json.loads((data / "experiment-a-accounting.json").read_text())["obj_max"]
+        b = json.loads((data / "experiment-b-diagnostics.json").read_text())
+        for key, value in b["sampling"].items():
+            self.assertEqual(summary[key], value)
+        self.assertEqual(summary["second_stage_failures"],
+                         [case["seed"] for case in b["second_stage_failures"]["cases"]])
+        stages = ("initial", "fixed", "relaxed", "rounded", "pf")
+        self.assertEqual(set(summary["stages"]), set(stages))
+        for stage, metrics in summary["stages"].items():
+            self.assertEqual(set(metrics), {"n", "ol_ttl", "ll_max", "n_ol_lines"})
+            for key, value in metrics.items():
+                self.assertAlmostEqual(value, a["eval_max"][stage][key], delta=1e-6)
+        pilot = (data / "pilot-20000-100.jsonl").read_text().splitlines()
+        self.assertEqual(len(pilot), 616)
+        for line in pilot:
+            ref = json.loads(line)
+            row = json.loads((replay / f"{ref['seed']}.json").read_text())["row"]
+            self.assertEqual(row["seed"], ref["seed"])
+            self.assertEqual(row.get("rejected"), ref.get("rejected"))
+            if "rejected" not in ref:
+                self.assertEqual(row["shifts"], ref["shifts"])
+                self.assertEqual(row["period"], ref["period"])
+                for stage in stages:
+                    self.assertEqual(row[stage] is None, ref[stage] is None)
+                    if ref[stage]:
+                        self.assertAlmostEqual(row[stage]["total"], ref[stage]["total"], delta=1e-6)
 
     def check_outputs(self, data):
         scores = json.loads((data / "placement.json").read_text())
