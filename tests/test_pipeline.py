@@ -37,10 +37,12 @@ class PilotRegression(unittest.TestCase):
             run(*julia, "julia/scripts/placement.jl")
             run(*julia, "julia/scripts/pilot.jl")
             run(*julia, "julia/scripts/experiment_a.jl")
+            run(*julia, "julia/scripts/experiment_b.jl")
             run("uv", "run", "--no-project", "--with", "matplotlib>=3.8",
                 "--with", "pymupdf", "python", "scripts/plot_pilot.py")
             self.check_outputs(data)
             self.check_experiment_a(data)
+            self.check_experiment_b(data)
 
     def check_outputs(self, data):
         scores = json.loads((data / "placement.json").read_text())
@@ -105,6 +107,34 @@ class PilotRegression(unittest.TestCase):
         self.assertAlmostEqual(obj_max_eval_max["rounded"]["ol_ttl"], 0.166, delta=0.01)
         # Directional objective increases effective penalty on two-ended overloads, lowering peak loading.
         self.assertLess(obj_sum_eval_sum["initial"]["ll_max"], obj_max_eval_max["initial"]["ll_max"])
+
+    def check_experiment_b(self, data):
+        rep = json.loads((data / "experiment-b-diagnostics.json").read_text())
+        self.assertEqual(rep["config"]["target"], 500)
+        self.assertEqual(rep["sampling"]["accepted"], 500)
+        self.assertGreaterEqual(rep["sampling"]["shared"], 475)
+        d = rep["demand"]
+        self.assertAlmostEqual(
+            d["q_at_lo_pct"] + d["q_at_hi_pct"] + d["q_interior_pct"], 100.0, delta=0.1
+        )
+        self.assertAlmostEqual(
+            d["p_at_lo_pct"] + d["p_at_hi_pct"] + d["p_interior_pct"], 100.0, delta=0.1
+        )
+        self.assertGreater(d["served_p"]["mean"], 0.0)
+        self.assertLessEqual(d["served_p"]["mean"], d["available_p"]["mean"] + 1e-6)
+        self.assertEqual(len(rep["generation"]["per_generator"]), 8)
+        c = rep["congestion"]
+        self.assertEqual(c["unique_overloaded_lines"], 22)
+        self.assertAlmostEqual(
+            sum(r["ol_share_pct"] for r in c["per_line"]), 100.0, delta=0.1
+        )
+        self.assertEqual(
+            sum(b["n"] for b in c["nol_buckets"].values()), rep["sampling"]["shared"]
+        )
+        self.assertEqual(
+            rep["second_stage_failures"]["count"],
+            rep["sampling"]["accepted"] - rep["sampling"]["shared"],
+        )
 
 
 if __name__ == "__main__":

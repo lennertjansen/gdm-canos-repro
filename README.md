@@ -169,3 +169,22 @@ baseline optimization objectives on the 500-case 37-bus D1 pilot (seeds 20001+).
 Branch-end accounting alone does not explain the gap: peak loading remains
 121.7–123.7% vs 135.0%, residual rounded overload remains 0.275–0.303 vs 0.67,
 and directional penalties further suppress physical congestion.
+
+### Experiment B: operating state diagnostics
+
+Run `julia --project=julia julia/scripts/experiment_b.jl` from the repository
+root to instrument the frozen 500-case 37-bus D1 pilot (`data/experiment-b-diagnostics.json`).
+
+Key diagnostics on the 500 accepted initial states:
+
+- **Demand curtailment:** 98.0% of scenarios curtail active demand (mean served
+  ratio 83.4%, 7.57 of 9.20 pu available); 70.6% of load instances are interior.
+- **Reactive demand:** 100% of load instances permit `Q < 0`; 22.7% actively
+  inject reactive power, 53.4% hit `qmax`, 6.8% hit `qmin`, and 39.7% are interior.
+- **Slack saturation & failures:** slack generator `sd_04` sits at `pmax` in
+  93.2% of scenarios (mean headroom 0.099 pu, min 0.0). All 15 second-stage
+  baseline failures are `LOCALLY_INFEASIBLE` (14) or `ITERATION_LIMIT` (1).
+- **Congestion concentration:** `acl_13` (`bus_07 -> bus_08`) accounts for
+  92.4% of scenarios, 61.7% of total overload magnitude, and 57.0% of overload
+  occurrences (top 3 lines: 78.8%, `HHI_mag = 0.404`, 130 thermal-cap hits).
+  Transformers stay below 11.8% of nominal rating.
