@@ -17,6 +17,7 @@ python3 tests/test_pipeline.py
 The test runs the production commands in a temporary directory. It verifies
 and extracts the Event 1 archive, audits both primary grids, scores all 91
 placements, runs the 500-case pilot and three 100-case sensitivity runs,
+checks a fixed-seed replay against the pilot and Experiments A/B,
 then renders the Figure 2 comparison. It reuses a cached archive when
 available and leaves existing pilot results untouched.
 
@@ -108,6 +109,33 @@ non-slack generator P. Generator voltage bands retain the original centers.
 The optional single-stage variant uses an equality-only power flow after
 rounding, switching generators at reactive limits to PQ. It allows slack P
 and voltage excursions. This variant assumes one generator per generator bus.
+
+### Fixed-attempt replay
+
+After fetching the inputs and instantiating Julia, run from the repository root.
+
+```sh
+julia --project=julia julia/scripts/replay.jl julia/config/pilot.toml data/replay
+```
+
+This runs all 616 seeds from 20001 through 20616 on D1 with the pilot PST pair.
+Each seed has a JSON checkpoint containing a rejection reason or the initial
+state metrics and baseline metrics. A null stage indicates no solution was
+returned. The summary counts all attempts and computes stage means on cases
+where Fixed-PSTs and two-stage rounding both solved. PF means use the subset
+with a successful power flow. Empty subsets have no stage entry.
+
+Use one writer per run directory. Repeat the command to resume. The runner
+checks the normalized configuration, Julia version and SHA-256 hashes of the
+scenario, solver sources, runner and project files before reusing checkpoints.
+A missing seed is recomputed. A damaged checkpoint stops the run. Preserve it
+for inspection and move it outside the directory before resuming.
+
+For a separate run, copy the TOML file, set the first seed, attempt count,
+positive thermal penalty and accounting (`max` or `sum` for both objective
+and evaluation), and supply a fresh directory under `data/`. Compare rejection
+counts as well as shared outcomes. Identical seeds alone do not guarantee
+identical random draws if sampling code changes.
 
 ### 37-bus D1 pilot
 
