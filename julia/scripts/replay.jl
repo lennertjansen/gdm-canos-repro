@@ -20,10 +20,9 @@ end
 
 digest(bytes) = bytes2hex(sha256(bytes))
 
-function provenance(config)
+function provenance(config; inputs=["data/goc3/E1/D1/C3E1N00037D1/scenario_114.json"])
     root = normpath(@__DIR__, "../..")
-    inputs = ["julia/Project.toml", "julia/Manifest.toml", "julia/scripts/replay.jl",
-              "data/goc3/E1/D1/C3E1N00037D1/scenario_114.json"]
+    inputs = ["julia/Project.toml", "julia/Manifest.toml", "julia/scripts/replay.jl", inputs...]
     append!(inputs, ["julia/src/$f" for f in readdir(joinpath(root, "julia/src")) if endswith(f, ".jl")])
     hashes = Dict(f => digest(read(joinpath(root, f))) for f in inputs)
     return JSON.json((; config, julia=string(VERSION), sha256=hashes); sort_keys=true)
@@ -45,10 +44,10 @@ function attempt(grid, seed, config)
     return (; seed, period=c.period, shifts=c.shifts, compare(c; accounting)...)
 end
 
-function checkpoint(dir, seed, fingerprint, grid, config)
+function checkpoint(draw, dir, seed, fingerprint)
     path = joinpath(dir, "$seed.json")
     if !isfile(path)
-        row = JSON.parse(JSON.json(attempt(grid, seed, config)))
+        row = JSON.parse(JSON.json(draw(seed)))
         checksum = digest(fingerprint * JSON.json(row; sort_keys=true))
         publish(path, JSON.json((; row, checksum)))
     end
@@ -84,7 +83,11 @@ function replay(config_path, dir)
     config = configuration(config_path)
     first = config["first_seed"]
     seeds = first:Base.checked_add(first, config["attempts"] - 1)
-    manifest = provenance(config)
+    grid = grid37()
+    run_replay(seed -> attempt(grid, seed, config), dir, seeds, provenance(config))
+end
+
+function run_replay(draw, dir, seeds, manifest)
     path = joinpath(dir, "manifest.json")
     if !isdir(dir)
         mkdir(dir)
@@ -92,8 +95,7 @@ function replay(config_path, dir)
     end
     read(path, String) == manifest || error("Manifest mismatch. Use a new run directory.")
     fingerprint = digest(manifest)
-    grid = grid37()
-    rows = [checkpoint(dir, seed, fingerprint, grid, config) for seed in seeds]
+    rows = [checkpoint(draw, dir, seed, fingerprint) for seed in seeds]
     summary = JSON.json(summarize(rows); sort_keys=true)
     output = joinpath(dir, "summary.json")
     if isfile(output)

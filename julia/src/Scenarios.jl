@@ -9,10 +9,10 @@ const TAP = 0.3/16
 const SLACK = "sd_04"  # Largest initial active capacity in the 37-bus case.
 grid37() = read_scenario(joinpath(@__DIR__, "../../data/goc3/E1/D1/C3E1N00037D1/scenario_114.json"))
 
-function generator(rng, d, t)
+function generator(rng, d, t; slacks=(SLACK,))
     p = d.profile
     a = Dispatch.operating_point(d, t)
-    if d.uid != SLACK && p["on_status_lb"][t] < p["on_status_ub"][t] && rand(rng) < 0.2
+    if d.uid ∉ slacks && p["on_status_lb"][t] < p["on_status_ub"][t] && rand(rng) < 0.2
         state = rand(rng, (:on, :off, :starting, :stopping))
         # Static approximation to transition periods, with no ramp history.
         factor = state == :on ? 1.0 : state == :off ? 0.0 : 0.5
@@ -42,13 +42,13 @@ function demand(rng, d, t, scale)
     return merge(a, (; pmin=a.pmin*scale, pmax=a.pmax*scale, blocks=jittered))
 end
 
-function perturb(rng, grid)
+function perturb(rng, grid; slacks=(SLACK,))
     t = rand(rng, 1:grid.periods)
     n = count(d -> !d.producer, grid.devices)
     weights = randexp(rng,n)  # Normalized exponential samples give Dirichlet(1).
     weights .*= n*(1 + 0.5rand(rng))/sum(weights)
     points = map(grid.devices) do d
-        d.producer ? generator(rng,d,t) : demand(rng,d,rand(rng,1:grid.periods),pop!(weights))
+        d.producer ? generator(rng,d,t; slacks) : demand(rng,d,rand(rng,1:grid.periods),pop!(weights))
     end
     caps = 1.4 .+ 0.1rand(rng,length(grid.lines))
     return (; points, caps, period=t)

@@ -3,7 +3,8 @@
 https://arxiv.org/pdf/2612.08029
 
 The 37-bus pilot covers scenario generation, PST placement and numerical
-baselines. The full dataset and learned solver are pending.
+baselines. The [617-bus replay](#617-bus-baseline-replay) uses a fixed placement.
+The full dataset and learned solver are pending.
 
 ## End-to-end regression
 
@@ -18,7 +19,7 @@ The test runs the production commands in a temporary directory. It verifies
 and extracts the Event 1 archive, audits both primary grids, scores all 91
 placements, runs the 500-case pilot and three 100-case sensitivity runs,
 checks a fixed-seed replay against the pilot and Experiments A/B,
-then renders the Figure 2 comparison. It reuses a cached archive when
+replays five 617-bus attempts and renders the 37-bus Figure 2 comparison. It reuses a cached archive when
 available and leaves existing pilot results untouched.
 
 The regression targets below describe the current D1 implementation. The
@@ -216,3 +217,57 @@ Key diagnostics on the 500 accepted initial states:
   92.4% of scenarios, 61.7% of total overload magnitude, and 57.0% of overload
   occurrences (top 3 lines: 78.8%, `HHI_mag = 0.404`, 130 thermal-cap hits).
   Transformers stay below 11.8% of nominal rating.
+
+## 617-bus baseline replay
+
+After fetching the inputs and instantiating Julia, run from the repository root.
+Use one writer per directory. Rerun the same command to resume. As for 37 buses,
+a changed source file or environment fingerprint requires a fresh directory.
+
+```sh
+julia --project=julia julia/scripts/replay617.jl smoke data/smoke617
+julia --project=julia julia/scripts/replay617.jl pilot data/pilot617
+```
+
+The smoke run includes market rejection, insufficient congestion, two solved
+cases and one failure after rounding. The longer run replays attempts 71001
+through 71588 in order, including rejections. Each checkpoint records one
+attempt. A missing numerical result is stored as null. Single-stage power
+flow is disabled throughout. Check the intersection and failed seed IDs in
+`summary.json` before comparing means. Reserve these seeds for exploration.
+
+### Assumptions
+
+- Event 1 D1 scenario 130, initial shunt steps, physical AC lines counted once
+  at the larger terminal excess. Scale ratings by 0.104 × 0.8. Cap market
+  loading at 140-150% of each scaled rating, with overload penalty 10.
+  Require five overloaded lines.
+- Keep each load's source Q/P during market clearing. Hold served P and Q
+  and non-slack real generation fixed during control. Three generators
+  (sd_017, sd_018, sd_019) at bus_509 share the reference angle and
+  balance real power. This bus has the largest aggregate peak generation
+  capacity. The generators are exempt from commitment perturbation.
+- Fixed placement xfr_011, xfr_019, xfr_038, xfr_044, xfr_048, xfr_064.
+  Selected before evaluation by lowest mean continuous residual across
+  100 random six-site assignments on 16 common zero-tap market draws
+  (70001-70016). Replay uses these IDs directly. Each starts at zero
+  with probability 0.8, otherwise uniformly among all 33 positions.
+  Exact placement, slack IDs and market conventions remain unconfirmed.
+
+### Exploratory Table II comparison
+
+Original run with Julia 1.12.7. Of 588 attempts, 73 failed market clearing
+and 15 missed the congestion threshold. Fixed and continuous control solved
+all 500 accepted cases. Rounded control solved 368 (73.6% versus at least
+99.9% in the paper). The table uses those 368 for all three pilot rows.
+Total overload is in pu. Uncertainty is one standard error of the mean.
+
+| Method | Paper total | Pilot total | Pilot peak | Pilot lines |
+|---|---:|---:|---:|---:|
+| Initial | 4.18 | 4.603 ± 0.080 | 144.2% | 9.95 |
+| Fixed-PSTs | 3.65 | 4.486 ± 0.082 | 144.9% | 9.82 |
+| Relax-then-Round | 3.04 | 3.596 ± 0.072 | 138.8% | 8.37 |
+
+Selection matters. Continuous tap control reduced overload beyond Fixed-PSTs
+by 0.916 pu on rounded successes and 0.376 pu on failures. The intersection
+overrepresents cases with greater relief. These are pilot results only.

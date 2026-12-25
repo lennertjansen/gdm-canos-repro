@@ -5,13 +5,17 @@ using ..Scenarios, ..GOC3, ..Dispatch
 
 export optimize_controls, compare, rounded, placement_search
 
-function optimize_controls(case; free=String[], fixed=case.shifts, start=case.result, accounting=:max)
+function optimize_controls(case; free=String[], fixed=case.shifts, start=case.result, accounting=:max,
+                           slacks=(SLACK,))
     grid = control_grid(case.grid, fixed)
-    slack = only(d.bus for d in grid.devices if d.uid == SLACK)
+    # Co-located balancing generators share one angle reference.
+    buses = [d.bus for d in grid.devices if d.producer && d.uid in slacks]
+    length(buses) == length(slacks) || error("Unknown or duplicate slack generator")
+    slack = only(unique(buses))
     (; model, vm, va, p, q) = Dispatch.variables(grid, case.points; reference=slack)
     for (i,d) in enumerate(grid.devices)
         s = case.result.power[i]
-        d.uid == SLACK || fix(p[i], real(s); force=true)
+        d.uid in slacks || fix(p[i], real(s); force=true)
         d.producer || fix(q[i], imag(s); force=true)
         set_start_value(p[i], real(start.power[i]))
         set_start_value(q[i], imag(start.power[i]))
@@ -108,13 +112,14 @@ function rounded_pf(case, relaxed, fixed; accounting=:max)
     end
 end
 
-function compare(case; single=true, accounting=:max)
-    fixed = optimize_controls(case; accounting)
-    relaxed = optimize_controls(case; free=sort(collect(keys(case.shifts))), accounting)
+function compare(case; single=true, accounting=:max, slacks=(SLACK,))
+    single && slacks != (SLACK,) && error("Single-stage PF requires the 37-bus slack")
+    fixed = optimize_controls(case; accounting, slacks)
+    relaxed = optimize_controls(case; free=sort(collect(keys(case.shifts))), accounting, slacks)
     second = pf = nothing
     if !isnothing(relaxed)
         taps = rounded(relaxed.shifts)
-        second = optimize_controls(case; fixed=taps, start=relaxed.result, accounting)
+        second = optimize_controls(case; fixed=taps, start=relaxed.result, accounting, slacks)
         single && (pf = rounded_pf(case,relaxed,taps; accounting))
     end
     stats(x) = isnothing(x) ? nothing : x.stats

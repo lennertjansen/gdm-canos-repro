@@ -40,12 +40,29 @@ class PilotRegression(unittest.TestCase):
             run(*julia, "julia/scripts/experiment_b.jl")
             run(*julia, "julia/scripts/replay.jl", "julia/config/pilot.toml", "data/replay")
             self.check_replay(data)
+            run(*julia, "julia/scripts/replay617.jl", "smoke", "data/replay617")
+            self.check_617(data / "replay617")
             run(*julia, "julia/test/replay.jl")
             run("uv", "run", "--no-project", "--with", "matplotlib>=3.8",
                 "--with", "pymupdf", "python", "scripts/plot_pilot.py")
             self.check_outputs(data)
             self.check_experiment_a(data)
             self.check_experiment_b(data)
+
+    def check_617(self, directory):
+        summary = json.loads((directory / "summary.json").read_text())
+        self.assertEqual(summary["rejected"], {"market": 1, "uncongested": 1})
+        self.assertEqual(summary["accepted"], 3)
+        self.assertEqual(summary["shared"], 2)
+        self.assertEqual(summary["second_stage_failures"], [71004])
+        for seed, expected in [(71002, 1.980807), (71003, 7.096049)]:
+            row = json.loads((directory / f"{seed}.json").read_text())["row"]
+            self.assertEqual(len(row["shifts"]), 6)
+            self.assertIsNone(row["pf"])
+            self.assertAlmostEqual(row["rounded"]["total"], expected, delta=1e-4)
+        initial = summary["stages"]["initial"]
+        self.assertEqual(initial["n"], 2)
+        self.assertAlmostEqual(initial["ol_ttl"], 6.358541, delta=1e-4)
 
     def check_replay(self, data):
         replay = data / "replay"
