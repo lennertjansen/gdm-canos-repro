@@ -19,12 +19,13 @@ The test runs the production commands in a temporary directory. It verifies
 and extracts the Event 1 archive, audits both primary grids, scores all 91
 placements, runs the 500-case pilot and three 100-case sensitivity runs,
 checks a fixed-seed replay against the pilot and Experiments A/B,
-replays five 617-bus attempts and renders the 37-bus Figure 2 comparison. It reuses a cached archive when
-available and leaves existing pilot results untouched.
+replays five 617-bus attempts and renders the 37-bus Figure 2 comparison.
+It reuses a cached archive when available and leaves existing pilot results untouched.
 
-The regression targets below describe the current D1 implementation. The
-test allows 0.01 pu drift in mean total overload and requires at least 95%
-shared baseline convergence per run. Review changes in the underlying
+For the 37-bus pilot and sensitivity runs, the test allows 0.01 pu drift
+in mean total overload and requires at least 95% shared convergence per run.
+The 617-bus smoke test expects two shared successes in three accepted cases
+and allows 0.0001 pu drift in overload. Review changes in the underlying
 scenarios and solver behavior before updating targets. Agreement with the
 paper is a separate evaluation.
 
