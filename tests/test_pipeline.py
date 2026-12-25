@@ -60,9 +60,12 @@ class PilotRegression(unittest.TestCase):
             self.assertEqual(len(row["shifts"]), 6)
             self.assertIsNone(row["pf"])
             self.assertAlmostEqual(row["rounded"]["total"], expected, delta=1e-4)
-        initial = summary["stages"]["initial"]
-        self.assertEqual(initial["n"], 2)
-        self.assertAlmostEqual(initial["ol_ttl"], 6.358541, delta=1e-4)
+        expected_totals = {"initial": 6.358541, "fixed": 6.247449,
+                           "relaxed": 4.525837, "rounded": 4.538428}
+        for stage, expected in expected_totals.items():
+            result = summary["stages"][stage]
+            self.assertEqual(result["n"], 2)
+            self.assertAlmostEqual(result["ol_ttl"], expected, delta=1e-4)
 
     def check_replay(self, data):
         replay = data / "replay"
