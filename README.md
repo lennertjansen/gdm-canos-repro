@@ -272,3 +272,35 @@ Total overload is in pu. Uncertainty is one standard error of the mean.
 Selection matters. Continuous tap control reduced overload beyond Fixed-PSTs
 by 0.916 pu on rounded successes and 0.376 pu on failures. The intersection
 overrepresents cases with greater relief. These are pilot results only.
+
+## Differentiable AC power flow
+
+The CPU reference implementation in `canos_pst/` uses PyTorch and SciPy in
+double precision. Fetch both grids and instantiate Julia as above. Run the
+cross-language checks from the repository root with uv and Julia on PATH.
+
+```sh
+uv run --frozen --python 3.12 python -m pytest tests/test_physics.py
+```
+
+`Grid` reads GOC3 bus and device order, initial shunt positions and branch
+parameters. Terminal powers are positive into each branch. Pass absolute
+PST angles in radians, ordered by the supplied transformer IDs. Apply the
+rating scale to lines only. Transformer flows remain available separately.
+
+`powerflow.solve` takes a batch of real net injections, voltage magnitudes,
+net reactive bounds and initial angles. Subtract demand when aggregating
+device powers and bounds by bus. Equal reactive bounds define fixed-Q buses.
+For voltage-controlled buses, the solver switches to fixed Q at a violated
+limit and retains the switch for that solve. The reference angle is zero.
+Read the resulting slack P and aggregate bus Q via `Grid.injections`.
+Device allocation, slack P bounds and voltage violations require separate
+checks. A converged power flow can still violate these operating limits.
+
+The sparse Newton solver factors each case separately. Backpropagation
+uses an implicit adjoint at the final fixed set of binding constraints.
+Only first derivatives are supported. A failed case returns the supplied
+warm start and a false convergence flag. Include its imbalance in training
+and mask it out of power flow regression. The tests use JuMP operating
+points on both grids, perturbed starts, mixed outcomes and finite differences
+with and without a binding reactive limit.
