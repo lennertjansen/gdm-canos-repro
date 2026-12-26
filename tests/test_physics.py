@@ -113,19 +113,31 @@ def test_mixed_batch(examples):
     assert a.grad[0].abs().max() > 0 and a.grad[1].abs().max() == 0
 
 
-def test_gradient_with_binding_q(examples):
+@pytest.mark.parametrize("upper", [True, False])
+def test_gradient_with_binding_q(examples, upper):
     grid, _, net, args = inputs(examples[0])
     a, p, m, lo, hi, t = args
     pv = lo < hi
     lo, hi = torch.where(pv, lo - 1, lo), torch.where(pv, hi + 1, hi)
     bus = next(i for i in range(grid.n) if pv[0, i] and i != grid.ref)
-    hi[0, bus] = net.imag[0, bus] - 0.01
+    pq = next(i for i in range(grid.n) if not pv[0, i] and i != grid.ref)
+    if upper:
+        hi[0, bus] = net.imag[0, bus] - 0.01
+    else:
+        lo[0, bus] = net.imag[0, bus] + 0.01
 
-    def f(x):
-        r = solve(grid, x, p, m, lo, hi, t, tol=1e-11)
+    def f(x, perturb):
+        active, low, high = p.clone(), lo.clone(), hi.clone()
+        active[0, pq] += perturb[0]
+        low[0, pq] += perturb[1]
+        high[0, pq] += perturb[1]
+        bound = high if upper else low
+        bound[0, bus] += perturb[2]
+        r = solve(grid, x, active, m, low, high, t, tol=1e-11)
         assert r.converged.all() and r.switched[0, bus]
         return torch.view_as_real(r.voltage)
 
+    delta = torch.zeros(3, dtype=a.dtype, requires_grad=True)
     assert torch.autograd.gradcheck(
-        f, (a.requires_grad_(),), eps=1e-5, atol=2e-5, rtol=1e-4
+        f, (a.requires_grad_(), delta), eps=1e-5, atol=2e-5, rtol=1e-4
     )
