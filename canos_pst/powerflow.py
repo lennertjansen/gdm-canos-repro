@@ -36,7 +36,7 @@ def jacobian(y, voltage, injection, ref, pq):
     return (sp.diags(mask) @ j + sp.diags(1 - mask)).tocsc()
 
 
-def _newton(grid, angles, power, vm, qmin, qmax, va, tol, steps):
+def _newton(grid, angles, power, vm, qmin, qmax, va, tol, steps, reversible):
     y = admittance(grid, angles)
     ref = grid.ref
     theta = va.copy()
@@ -59,7 +59,15 @@ def _newton(grid, angles, power, vm, qmin, qmax, va, tol, steps):
         if done:
             lo = ~pq & (s.imag < qmin - tol)
             hi = ~pq & (s.imag > qmax + tol)
-            if np.any(lo | hi):
+            if reversible:
+                # Release limits when voltage control would move Q into range.
+                vm_now = np.abs(v)
+                release = (lower & (qmin < qmax) & (vm_now < vm - tol)) | (
+                    upper & (vm_now > vm + tol)
+                )
+                lower[release] = upper[release] = False
+                target[release] = qmin[release]
+            if np.any(lo | hi) or (reversible and release.any()):
                 lower |= lo
                 upper |= hi
                 target[hi] = qmax[hi]
@@ -104,13 +112,16 @@ class Result:
     iterations: torch.Tensor
 
 
-def solve(grid: Grid, angles, p, vm, qmin, qmax, va, *, tol=1e-9, steps=40):
+def solve(
+    grid: Grid, angles, p, vm, qmin, qmax, va, *, tol=1e-9, steps=40, reversible=False
+):
     """Solve a batch on one topology. Inputs [batch,buses] except angles [batch,PSTs].
 
     p and Q bounds are net bus injections including signed demand. Equal Q
     bounds designate PQ buses. vm sets PV voltages and seeds PQ magnitudes.
     va seeds angles relative to the reference. Slack P is a solved output,
     accessible through grid.injections. Check dispatch limits separately.
+    With reversible=True, release binding Q limits inconsistent with vm.
     On nonconvergence return the raw warm start for imbalance training.
     """
     if (
@@ -146,6 +157,7 @@ def solve(grid: Grid, angles, p, vm, qmin, qmax, va, *, tol=1e-9, steps=40):
             *(x.detach().numpy() for x in (active, m, lo, hi, theta)),
             tol,
             steps,
+            reversible,
         )
         if state is None:
             results.append(

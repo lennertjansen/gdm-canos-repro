@@ -292,7 +292,13 @@ rating scale to lines only. Transformer flows remain available separately.
 net reactive bounds and initial angles. Subtract demand when aggregating
 device powers and bounds by bus. Equal reactive bounds define fixed-Q buses.
 For voltage-controlled buses, the solver switches to fixed Q at a violated
-limit and retains the switch for that solve. The reference angle is zero.
+limit and retains the switch by default. Set `reversible=True` to reconsider
+these limits after each converged Newton solve. At maximum Q, a voltage above
+the setpoint releases the limit. At minimum Q, a voltage below the setpoint
+releases it. Both checks use `tol` in pu. Equal bounds always remain fixed.
+Switching can cycle or require extra iterations within the same `steps`
+budget. This is a modelling choice. The paper leaves the release rule open.
+The reference angle is zero.
 Read the resulting slack P and aggregate bus Q via `Grid.injections`.
 Device allocation, slack P bounds and voltage violations require separate
 checks. A converged power flow can still violate these operating limits.

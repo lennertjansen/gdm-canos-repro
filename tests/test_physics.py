@@ -141,3 +141,28 @@ def test_gradient_with_binding_q(examples, upper):
     assert torch.autograd.gradcheck(
         f, (a.requires_grad_(), delta), eps=1e-5, atol=2e-5, rtol=1e-4
     )
+
+
+@pytest.mark.parametrize("offset", [-0.005, 0.005])
+def test_reversible_limits(examples, offset):
+    grid, _, net, (a, p, m, lo, hi, t) = inputs(examples[0])
+    # Tight Q ranges and alternating targets make nearby controllers interact.
+    pv = lo < hi
+    lo = torch.where(pv, net.imag - 0.05, lo)
+    hi = torch.where(pv, net.imag + 0.05, hi)
+    m = m + offset * pv * torch.arange(grid.n).remainder(2)
+
+    def wrong_side(result):
+        assert result.converged.all()
+        q = grid.injections(result.voltage, a).imag
+        assert ((lo - 1e-8 <= q) & (q <= hi + 1e-8)).all()
+        above = result.voltage.abs() - m
+        upper = (q - hi).abs() < (q - lo).abs()
+        return result.switched & (torch.where(upper, above, -above) > 1e-8)
+
+    assert wrong_side(solve(grid, a, p, m, lo, hi, t)).any()
+    r = solve(grid, a, p, m, lo, hi, t, reversible=True)
+    assert not wrong_side(r).any()
+    free = pv & ~r.switched
+    assert free.any() and not r.switched[~pv].any()
+    torch.testing.assert_close(r.voltage.abs()[free], m[free], atol=1e-8, rtol=0)
